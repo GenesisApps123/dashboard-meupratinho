@@ -20,7 +20,7 @@
     <div class="max-w-7xl mx-auto px-4 py-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
       <div>
         <h1 class="text-2xl font-bold tracking-tight">Dashboard — Meu Pratinho</h1>
-        <p class="text-sm text-teal-100">Análise de vendas por ano, mês, semana e comportamento dos clientes</p>
+        <p class="text-sm text-teal-100">Análise de vendas por ano, mês, semana, dia e comportamento dos clientes</p>
       </div>
       <div class="flex flex-wrap items-center gap-3">
         <button onclick="loadSheetData()" class="bg-[#dbbf73] hover:bg-[#cbb063] text-slate-900 font-semibold px-4 py-2 rounded-lg text-sm transition cursor-pointer">
@@ -47,7 +47,7 @@
           Limpar Filtros
         </button>
       </div>
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3">
         <div class="lg:col-span-2">
           <label class="block text-xs text-slate-500 mb-1">Pesquisar (Cliente, Endereço, Obs, Itens)</label>
           <input type="text" id="searchInput" placeholder="Ex: Savio, Varjota, Pix, frango..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#03989e]" />
@@ -68,6 +68,12 @@
           <label class="block text-xs text-slate-500 mb-1">Semana do Ano</label>
           <select id="weekFilter" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#03989e]">
             <option value="">Todas</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-500 mb-1">Dia</label>
+          <select id="dayFilter" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#03989e]">
+            <option value="">Todos</option>
           </select>
         </div>
         <div>
@@ -116,6 +122,29 @@
       <div class="card p-5">
         <h3 class="text-sm font-semibold text-slate-700 mb-3">Total Vendido por Semana</h3>
         <canvas id="chartWeek" height="200"></canvas>
+      </div>
+    </section>
+
+    <!-- Vendas por Dia: Campo Destaque + Gráfico Diário -->
+    <section class="grid grid-cols-1 lg:grid-cols-4 gap-4">
+      <div class="card p-5 border-t-4 border-[#03989e] flex flex-col justify-between">
+        <div>
+          <label for="daySummarySelect" class="block text-xs text-slate-500 font-medium uppercase mb-1">
+            Vendas por Dia (Consulta Rápida)
+          </label>
+          <select id="daySummarySelect" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#03989e]">
+            <option value="">Último dia com venda</option>
+          </select>
+        </div>
+        <div class="mt-4">
+          <p id="daySummaryLabel" class="text-xs text-slate-500">-</p>
+          <p id="daySummaryTotal" class="text-2xl font-bold text-[#03989e] mt-1">R$ 0,00</p>
+          <p id="daySummaryMeta" class="text-xs text-slate-500 mt-1">0 pedidos • Ticket médio R$ 0,00</p>
+        </div>
+      </div>
+      <div class="card p-5 lg:col-span-3">
+        <h3 class="text-sm font-semibold text-slate-700 mb-3">Total Vendido por Dia</h3>
+        <canvas id="chartDay" height="130"></canvas>
       </div>
     </section>
 
@@ -190,6 +219,7 @@
   <script>
     const SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/1cwqAiDk4OsYmmfh3cfiG4cc_7FGUM-ETjjS3TFvl_JM/export?format=csv&gid=0";
     let rawData = [];
+    let currentFilteredData = [];
     let charts = {};
 
     const formatBRL = (val) => val.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -246,6 +276,10 @@
         const dateObj = parseBRDate(r['Data']);
         const total = parseFloat(String(r['Total'] || '0').replace(',', '.')) || 0;
         const troco = parseFloat(String(r['Troco'] || '0').replace(',', '.')) || 0;
+        const diaKey = dateObj
+          ? `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`
+          : null;
+
         return {
           cliente: (r['Cliente'] || 'Não informado').trim(),
           endereco: (r['Endereço'] || '').trim(),
@@ -262,6 +296,8 @@
           ano: dateObj ? dateObj.getFullYear() : null,
           mes: dateObj ? `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}` : null,
           semana: dateObj ? `${dateObj.getFullYear()}-S${String(getWeekNumber(dateObj)).padStart(2, '0')}` : null,
+          dia: diaKey,
+          diaLabel: dateObj ? `${String(dateObj.getDate()).padStart(2, '0')}/${String(dateObj.getMonth() + 1).padStart(2, '0')}/${dateObj.getFullYear()}` : null,
           hora: dateObj ? dateObj.getHours() : null,
           diaSemana: dateObj ? dateObj.getDay() : null
         };
@@ -276,11 +312,13 @@
       const years = [...new Set(rawData.map(r => r.ano))].sort();
       const months = [...new Set(rawData.map(r => r.mes))].sort();
       const weeks = [...new Set(rawData.map(r => r.semana))].sort();
+      const days = [...new Set(rawData.map(r => r.dia))].sort();
       const payments = [...new Set(rawData.map(r => r.pagamento))].sort();
 
       fillSelect('yearFilter', years);
       fillSelect('monthFilter', months);
       fillSelect('weekFilter', weeks);
+      fillSelect('dayFilter', days);
       fillSelect('paymentFilter', payments);
     }
 
@@ -298,14 +336,19 @@
     }
 
     function resetFilters() {
-      ['searchInput', 'yearFilter', 'monthFilter', 'weekFilter', 'paymentFilter'].forEach(id => {
+      ['searchInput', 'yearFilter', 'monthFilter', 'weekFilter', 'dayFilter', 'paymentFilter'].forEach(id => {
         document.getElementById(id).value = '';
       });
+      document.getElementById('daySummarySelect').value = '';
       applyFilters();
     }
 
-    ['searchInput', 'yearFilter', 'monthFilter', 'weekFilter', 'paymentFilter'].forEach(id => {
+    ['searchInput', 'yearFilter', 'monthFilter', 'weekFilter', 'dayFilter', 'paymentFilter'].forEach(id => {
       document.getElementById(id).addEventListener('input', applyFilters);
+    });
+
+    document.getElementById('daySummarySelect').addEventListener('change', () => {
+      updateDaySummary(currentFilteredData);
     });
 
     function applyFilters() {
@@ -313,12 +356,14 @@
       const y = document.getElementById('yearFilter').value;
       const m = document.getElementById('monthFilter').value;
       const w = document.getElementById('weekFilter').value;
+      const d = document.getElementById('dayFilter').value;
       const p = document.getElementById('paymentFilter').value;
 
       const filtered = rawData.filter(r => {
         if (y && String(r.ano) !== y) return false;
         if (m && r.mes !== m) return false;
         if (w && r.semana !== w) return false;
+        if (d && r.dia !== d) return false;
         if (p && r.pagamento !== p) return false;
         if (q) {
           const blob = `${r.cliente} ${r.endereco} ${r.observacao} ${r.pagamento} ${r.tipo} ${r.misturas} ${r.adicionais}`.toLowerCase();
@@ -327,7 +372,51 @@
         return true;
       });
 
+      currentFilteredData = filtered;
+      syncDaySummarySelect(filtered, d);
       updateDashboard(filtered);
+    }
+
+    function syncDaySummarySelect(data, activeDayFilter) {
+      const sel = document.getElementById('daySummarySelect');
+      const prev = activeDayFilter || sel.value;
+      const days = [...new Set(data.map(r => r.dia))].sort();
+
+      sel.innerHTML = '<option value="">Último dia com venda</option>';
+      days.forEach(day => {
+        const sample = data.find(r => r.dia === day);
+        const opt = document.createElement('option');
+        opt.value = day;
+        opt.textContent = sample ? sample.diaLabel : day;
+        sel.appendChild(opt);
+      });
+
+      if (prev && days.includes(prev)) {
+        sel.value = prev;
+      } else {
+        sel.value = '';
+      }
+    }
+
+    function updateDaySummary(data) {
+      const sel = document.getElementById('daySummarySelect');
+      if (!data.length) {
+        document.getElementById('daySummaryLabel').textContent = 'Sem dados no filtro';
+        document.getElementById('daySummaryTotal').textContent = formatBRL(0);
+        document.getElementById('daySummaryMeta').textContent = '0 pedidos • Ticket médio R$ 0,00';
+        return;
+      }
+
+      const days = [...new Set(data.map(r => r.dia))].sort();
+      const targetDay = sel.value || days[days.length - 1];
+      const dayRows = data.filter(r => r.dia === targetDay);
+      const total = dayRows.reduce((acc, r) => acc + r.total, 0);
+      const valid = dayRows.filter(r => r.total > 0);
+      const avg = valid.length ? total / valid.length : 0;
+
+      document.getElementById('daySummaryLabel').textContent = `Data: ${dayRows[0]?.diaLabel || targetDay}`;
+      document.getElementById('daySummaryTotal').textContent = formatBRL(total);
+      document.getElementById('daySummaryMeta').textContent = `${dayRows.length} pedidos • Ticket médio ${formatBRL(avg)}`;
     }
 
     function updateDashboard(data) {
@@ -343,6 +432,7 @@
       const byYear = groupSum(data, 'ano');
       const byMonth = groupSum(data, 'mes');
       const byWeek = groupSum(data, 'semana');
+      const byDay = groupSum(data, 'dia');
       const byPayment = groupSum(data, 'pagamento');
 
       // Dia da semana
@@ -369,12 +459,21 @@
       document.getElementById('kpiPeakHourCount').textContent = `${peakHour[1]} pedidos`;
 
       // Renderizar Gráficos
+      const sortedDays = Object.keys(byDay).sort();
+      const dayLabels = sortedDays.map(k => {
+        const [y, m, d] = k.split('-');
+        return `${d}/${m}/${y}`;
+      });
+
       renderChart('chartYear', 'bar', Object.keys(byYear).sort(), Object.keys(byYear).sort().map(k => byYear[k]), 'Vendas (R$)', '#03989e');
       renderChart('chartMonth', 'line', Object.keys(byMonth).sort(), Object.keys(byMonth).sort().map(k => byMonth[k]), 'Vendas (R$)', '#03989e');
       renderChart('chartWeek', 'bar', Object.keys(byWeek).sort(), Object.keys(byWeek).sort().map(k => byWeek[k]), 'Vendas (R$)', '#dbbf73');
+      renderChart('chartDay', 'bar', dayLabels, sortedDays.map(k => byDay[k]), 'Vendas por Dia (R$)', '#03989e');
       renderChart('chartPayment', 'doughnut', Object.keys(byPayment), Object.values(byPayment), 'Total (R$)', ['#03989e', '#dbbf73', '#6366f1', '#94a3b8']);
       renderChart('chartHour', 'bar', sortedHours, sortedHours.map(h => byHourCount[h]), 'Qtd. Pedidos', '#03989e');
       renderChart('chartWeekday', 'bar', diasNomes, diasNomes.map(d => byWeekday[d]), 'Vendas (R$)', '#10b981');
+
+      updateDaySummary(data);
 
       // Top 10 Clientes
       const clientMap = {};
@@ -467,3 +566,4 @@
   </script>
 </body>
 </html>
+
